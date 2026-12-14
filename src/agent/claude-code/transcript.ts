@@ -13,6 +13,12 @@ export type ClaudeInput = {
 
 type ReplayPart = string | ImageContent;
 
+const REPLAY_OPENING = [
+	"The following <conversation_history> is a read-only transcript of prior turns. Entries like [user], [assistant], [tool call ...], and [tool result ...] are log markers only—never write them in your response; always invoke tools through native tool calling.",
+	"<conversation_history>",
+].join("\n\n");
+const REPLAY_CLOSING = "</conversation_history>";
+
 function toImageBlock(image: ImageContent): ClaudeContentBlock {
 	return { type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } };
 }
@@ -78,10 +84,13 @@ function toUnlabelledBlocks(content: string | (TextContent | ImageContent)[]): C
 }
 
 function toUserContent(conversation: Message[]): ClaudeContentBlock[] {
+	if (conversation.length === 0) return [];
 	const [first] = conversation;
 	if (conversation.length === 1 && first?.role === "user") return toUnlabelledBlocks(first.content);
 
-	return toContentBlocks(conversation.flatMap(getReplayParts));
+	const parts = conversation.flatMap(getReplayParts);
+	if (parts.length === 0) return [];
+	return toContentBlocks([REPLAY_OPENING, ...parts, REPLAY_CLOSING]);
 }
 
 export function toClaudeInput(messages: Message[]): ClaudeInput {
