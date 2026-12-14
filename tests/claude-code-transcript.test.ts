@@ -14,6 +14,12 @@ import { toClaudeInput, toStreamJsonLine } from "../src/agent/claude-code/transc
 const READ_TOOL: Tool = { name: "read", description: "Read a file", parameters: { type: "object", properties: {} } };
 const WRITE_TOOL: Tool = { name: "write", description: "Write a file", parameters: { type: "object", properties: {} } };
 
+const REPLAY_OPENING = [
+	"The following <conversation_history> is a read-only transcript of prior turns. Entries like [user], [assistant], [tool call ...], and [tool result ...] are log markers only—never write them in your response; always invoke tools through native tool calling.",
+	"<conversation_history>",
+].join("\n\n");
+const REPLAY_CLOSING = "</conversation_history>";
+
 function system(fields: Partial<SystemMessage>): SystemMessage {
 	return { role: "system", content: "", timestamp: 0, ...fields };
 }
@@ -86,12 +92,14 @@ test("history renders user, assistant text, tool call name+JSON args and tool re
 		user("summarise it"),
 	];
 	const expected = [
+		REPLAY_OPENING,
 		"[user]\nopen notes.md",
 		"[assistant]\nReading it.",
 		'[tool call read] {"path":"notes.md"}',
 		"[tool result read]\n# Notes",
 		"[assistant]\nIt has a heading.",
 		"[user]\nsummarise it",
+		REPLAY_CLOSING,
 	].join("\n\n");
 	assert.deepEqual(toClaudeInput(messages).userContent, [{ type: "text", text: expected }]);
 });
@@ -104,10 +112,12 @@ test("error tool results are marked as errors in the replay", () => {
 		user("why?"),
 	];
 	const expected = [
+		REPLAY_OPENING,
 		"[user]\nopen missing.md",
 		'[tool call read] {"path":"missing.md"}',
 		"[tool result read error]\nENOENT",
 		"[user]\nwhy?",
+		REPLAY_CLOSING,
 	].join("\n\n");
 	assert.deepEqual(toClaudeInput(messages).userContent, [{ type: "text", text: expected }]);
 });
@@ -123,11 +133,11 @@ test("images in user and tool-result content become base64 image blocks", () => 
 		user("compare"),
 	];
 	assert.deepEqual(toClaudeInput(messages).userContent, [
-		{ type: "text", text: "[user]\nlook" },
+		{ type: "text", text: `${REPLAY_OPENING}\n\n[user]\nlook` },
 		{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
 		{ type: "text", text: "[tool call screenshot] {}\n\n[tool result screenshot]" },
 		{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "BBBB" } },
-		{ type: "text", text: "[user]\ncompare" },
+		{ type: "text", text: `[user]\ncompare\n\n${REPLAY_CLOSING}` },
 	]);
 });
 
@@ -137,7 +147,7 @@ test("transcript ending on a tool result renders as history with no trailing use
 		assistant([{ type: "toolCall", id: "read-1", name: "read", arguments: { path: "notes.md" } }]),
 		toolResult("read", [{ type: "text", text: "# Notes" }]),
 	];
-	const expected = ["[user]\nopen notes.md", '[tool call read] {"path":"notes.md"}', "[tool result read]\n# Notes"].join("\n\n");
+	const expected = [REPLAY_OPENING, "[user]\nopen notes.md", '[tool call read] {"path":"notes.md"}', "[tool result read]\n# Notes", REPLAY_CLOSING].join("\n\n");
 	assert.deepEqual(toClaudeInput(messages).userContent, [{ type: "text", text: expected }]);
 });
 
@@ -150,7 +160,7 @@ test("thinking blocks are omitted from replay", () => {
 		]),
 		user("bye"),
 	];
-	assert.deepEqual(toClaudeInput(messages).userContent, [{ type: "text", text: "[user]\nhi\n\n[assistant]\nHello.\n\n[user]\nbye" }]);
+	assert.deepEqual(toClaudeInput(messages).userContent, [{ type: "text", text: `${REPLAY_OPENING}\n\n[user]\nhi\n\n[assistant]\nHello.\n\n[user]\nbye\n\n${REPLAY_CLOSING}` }]);
 });
 
 test('toStreamJsonLine emits {"type":"user","message":{"role":"user","content":[...]}}', () => {
